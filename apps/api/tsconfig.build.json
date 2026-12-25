@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "include": ["src/**/*.ts"],
+  "exclude": ["test", "dist"],
+  "compilerOptions": {
+    "sourceMap": true,
+    "inlineSources": true
+  }
+}

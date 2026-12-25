@@ -1,0 +1,14 @@
+﻿node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+apps/*/.env
+apps/*/dist/
+apps/api/prisma/*.db
+apps/api/prisma/*.db-journal
+apps/api/prisma/*.sqlite
+apps/api/prisma/*.sqlite-journal
+apps/api/prisma/projects-test*

@@ -1,0 +1,16 @@
+{
+  "name": "bugproof",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": ["apps/web", "apps/api"],
+  "scripts": {
+    "dev": "concurrently --kill-others -n api,web -c blue,green \"npm:dev --workspace @bugproof/api\" \"npm:dev --workspace @bugproof/web\"",
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  }
+}
