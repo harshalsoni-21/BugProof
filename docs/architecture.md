@@ -1,9 +1,21 @@
 ﻿# BugProof architecture
 
-This document describes the broader proposed design. Milestone 2 implements the local project create/list/detail slice with Fastify, Zod, Prisma, and SQLite. Dashboard, test-run, issue, evidence, and browser-run components remain unimplemented. No remote browser security control described here is implemented or verified.
+This document describes the broader proposed design. Milestone 2 implements the local project create/list/detail slice with Fastify, Zod, Prisma, and SQLite. Milestone 3 Stage 1 implements a standalone deterministic fixture server and fixed scenario/run contracts; browser execution, persistence, API endpoints, evidence storage, and frontend run screens remain unimplemented. No remote browser security control described here is implemented or verified.
 
 ## Architecture
 A TypeScript monorepo contains a React/Vite frontend, Fastify API, domain services, Prisma database access, a bounded Playwright runner, and generated-ID evidence storage. Remote browser runs are disabled until the design in [security-design.md](security-design.md) is implemented and passes its release tests.
+
+### Milestone 3 Stage 1 implemented
+
+The fixture is started separately with `npm run fixture --workspace @bugproof/api`. It binds only to `127.0.0.1:4317`, verifies the actual IPv4 socket address after listening, and fails startup if that port is occupied. It serves only `GET /`, `GET /missing-element`, and `GET /slow-page`; unknown paths return a fixed 404 and unsupported methods on those paths return a fixed 405. The slow response is delayed for five seconds and its timer is cancelled when the client disconnects or the server closes. The fixture does not proxy, fetch upstream resources, serve files, or accept caller-defined content.
+
+The reusable contract module defines exactly `homepage-loads`, `missing-element`, and `slow-page-timeout`, their fixture paths and expected outcomes, shared run/result statuses, limits, and runtime scenario-ID validation. This is contract and fixture functionality only: no API endpoint or browser execution is implemented. The fixture listener is not an OS-level security boundary and does not imply browser isolation.
+
+### Milestone 3 Stage 2 implemented
+
+The additive SQLite migration `20261225000000_stage2_persistence_evidence` adds `TestRun`, `TestResult`, and `Evidence`, with explicit project/run/result foreign keys, indexes, and uniqueness constraints. Run and result status values remain strings for SQLite compatibility and are validated by the shared Stage 1 contracts in `PrismaRunRepository`. Runs create their selected catalog results in one nested Prisma write; there is no worker queue or run execution in this stage. Failure summaries are bounded and redact common credential forms before persistence.
+
+`EvidenceStorage` requires a configured directory and stores only generated-key PNG screenshots. It applies the Stage 1 2 MiB per-file and 100 MiB total limits and 30-day expiry metadata. It writes and syncs a temporary file, then publishes it with a same-directory hard link that cannot overwrite an existing key. Internal reads validate identifiers and regular-file containment; cleanup only considers generated temp/final names, retains database-known IDs, and applies one-hour temporary-file and 24-hour orphan grace periods. Budget/write/cleanup operations serialize per canonical directory within one Node process; cross-process quota locking is not implemented. No HTTP evidence endpoint or cleanup scheduler exists yet.
 
 ```text
 React/Vite frontend --same-origin JSON--> Fastify API (loopback only)
@@ -81,9 +93,9 @@ Host validation, an exact Origin allowlist, Fetch Metadata checks, and mutation 
 Future run creation must also require authorization-of-target acknowledgement, input validation, limits, and tested egress enforcement; acknowledgement alone is not proof of target ownership. No remote API exposure is allowed. Deployment requires a separate identity, tenant isolation, rate-limit, and authorization design.
 
 ## Persistence and artifact ownership
-Database transactions are owned by domain services using Prisma. Run creation plus durable queued request is atomic. Completion status plus findings is atomic. Evidence is first written to a temporary generated path with size checks, then atomically moved to its generated final key; metadata is committed with run completion. Orphan temporary/final files are reconciled on startup. A database failure never produces a completed success response.
+Database transactions are owned by domain services using Prisma. Stage 2 creates a run and its selected pending result rows together in a Prisma nested write. Queue insertion, run completion, and result/evidence orchestration are not implemented. Evidence file publication is atomic within its directory, but file publication and database metadata are not one cross-resource transaction; future orchestration must compensate for metadata-write failure and reconcile orphan files.
 
-Cleanup runs daily and at startup: delete expired evidence files, then mark/delete metadata according to policy; reconcile missing files and orphan keys. Never follow symlinks or user-supplied path segments. Quota failures retain run metadata and record `evidence_limit`; they do not silently claim a screenshot exists.
+The Stage 2 storage service exposes conservative cleanup but does not schedule it. A future coordinator must apply the 30-day metadata retention policy, supply the complete set of still-valid storage identifiers, and invoke cleanup. The service does not accept caller-selected path segments and skips symlinks during cleanup. Quota failures are returned as storage errors; no run execution exists yet to record an `evidence_limit` terminal outcome.
 
 ## Security dependency
 See [security-design.md](security-design.md) for the selected proposed egress proxy, address policy, limits, and release tests. If the actual environment cannot prevent direct runner egress and enforce proxy pinning, remote execution stays disabled.
